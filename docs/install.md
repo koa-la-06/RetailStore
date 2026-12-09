@@ -17,7 +17,15 @@ sudo mysql -e "GRANT ALL ON retail_store.* TO 'retail_user'@'localhost';"
 ## Apache and application
 ```bash
 sudo mkdir -p /etc/retail /var/log/retail
-sudo cp config/retail.conf.example /etc/retail/retail.conf
+sudo install -o root -g www-data -m 640 /dev/null /etc/retail/retail.conf
+sudo tee /etc/retail/retail.conf >/dev/null <<'EOF'
+db_host=localhost
+db_name=retail_store
+db_user=retail_user
+db_password=ChangeMe#123
+session_minutes=30
+log_file=/var/log/retail/app.log
+EOF
 sudo chown root:www-data /etc/retail/retail.conf
 sudo chmod 640 /etc/retail/retail.conf
 sudo chown www-data:www-data /var/log/retail

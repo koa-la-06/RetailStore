@@ -2,7 +2,7 @@ CC=gcc
 CFLAGS=-std=c11 -Wall -Wextra -O2 -Iinclude
 LIBS=-lmysqlclient -lcrypt
 CGIDIR=bin
-CGIS=register.cgi login.cgi logout.cgi products.cgi product_add.cgi product_edit.cgi product_delete.cgi customers.cgi profile.cgi order_place.cgi payment.cgi order_track.cgi order_update.cgi report_sales.cgi report_inventory.cgi
+CGIS=hello.cgi register.cgi login.cgi logout.cgi products.cgi product_add.cgi product_edit.cgi product_delete.cgi customers.cgi profile.cgi order_place.cgi payment.cgi order_track.cgi order_update.cgi report_sales.cgi report_inventory.cgi
 LIBOBJS=bin/db.o bin/http.o bin/auth.o bin/log.o
 
 .PHONY: all clean install
