@@ -1,0 +1,5 @@
+bin/*.o
+bin/*.cgi
+bin/create_admin
+*.log
+retail.conf

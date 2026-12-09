@@ -1,0 +1,6 @@
+db_host=localhost
+db_name=retail_store
+db_user=retail_user
+db_password=ChangeMe#123
+session_minutes=30
+log_file=/var/log/retail/app.log
