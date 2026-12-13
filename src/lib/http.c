@@ -9,6 +9,9 @@
 
 void http_headers(const char *extra) {
     printf("Content-Type: text/html; charset=UTF-8\r\n");
+    printf("Cache-Control: no-store, no-cache, must-revalidate, max-age=0\r\n");
+    printf("Pragma: no-cache\r\n");
+    printf("Expires: 0\r\n");
     if (extra && *extra) printf("%s\r\n",extra);
     printf("\r\n");
 }
@@ -31,23 +34,38 @@ void http_free_params(Param *p,size_t n){if(!p)return;for(size_t i=0;i<n;i++){fr
 char *http_html_escape(const char *s){if(!s)s="";char *out=malloc(strlen(s)*6+1);if(!out)return NULL;char *o=out;for(;*s;s++){const char *r=NULL;switch(*s){case '&':r="&amp;";break;case '<':r="&lt;";break;case '>':r="&gt;";break;case '"':r="&quot;";break;case '\'':r="&#39;";break;}if(r){strcpy(o,r);o+=strlen(r);}else *o++=*s;}*o=0;return out;}
 const char *http_cookie(const char *name){const char *h=getenv("HTTP_COOKIE");static char val[128];if(!h)return NULL;char tmp[1024];strncpy(tmp,h,sizeof(tmp)-1);tmp[sizeof(tmp)-1]=0;char *save=NULL,*part=strtok_r(tmp,";",&save);while(part){while(*part==' ')part++;char *eq=strchr(part,'=');if(eq&&strlen(name)==(size_t)(eq-part)&&!strncmp(part,name,(size_t)(eq-part))){strncpy(val,eq+1,sizeof(val)-1);val[sizeof(val)-1]=0;return val;}part=strtok_r(NULL,";",&save);}return NULL;}
 void http_print_page_header(const char *title){
-    char role[16]={0};
+    char role[16]={0}, username[51]={0};
     AppConfig config; if(db_load_config(&config)){
         MYSQL *connection=db_connect(&config); if(connection){
             User user;
-            if(app_current_user(connection,&config,&user)) snprintf(role,sizeof(role),"%s",user.role);
+            if(app_current_user(connection,&config,&user)){
+                snprintf(role,sizeof(role),"%s",user.role);
+                snprintf(username,sizeof(username),"%s",user.username);
+            }
             db_close(connection);
         }
     }
-    printf("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>%s</title><link rel='stylesheet' href='/css/style.css'></head><body><nav>",title);
-    printf("<a href='/'>Home</a> <a href='/cgi-bin/products.cgi'>Products</a>");
+    char *ename= http_html_escape(title);
+    printf("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>%s</title><link rel='stylesheet' href='/css/style.css'></head><body><header class='topbar'><nav class='navbar'><a class='brand' href='/'><span class='brand-mark'>R</span><span>Retail Store</span></a><div class='nav-links'>",ename?ename:title);
+    free(ename);
+    const char *uri=getenv("REQUEST_URI"); if(!uri) uri="";
+    printf("<a href='/'%s>Home</a>",strstr(uri,"/cgi-bin/products.cgi")||strstr(uri,"/cgi-bin/")?"":" class='active'");
+    printf("<a href='/cgi-bin/products.cgi'%s>Products</a>",strstr(uri,"/cgi-bin/products.cgi")?" class='active'":"");
     if(!strcmp(role,"admin")){
-        printf(" <a href='/cgi-bin/customers.cgi'>Customers</a> <a href='/cgi-bin/report_sales.cgi'>Sales Report</a> <a href='/cgi-bin/report_inventory.cgi'>Inventory Report</a> <a href='/cgi-bin/order_track.cgi'>Manage Orders</a> <a href='/cgi-bin/logout.cgi'>Logout</a>");
+        printf("<a href='/cgi-bin/order_track.cgi'%s>Manage Orders</a>",strstr(uri,"order_track")?" class='active'":"");
+        printf("<a href='/cgi-bin/customers.cgi'%s>Customers</a>",strstr(uri,"customers")?" class='active'":"");
+        printf("<a href='/cgi-bin/report_sales.cgi'%s>Reports</a>",strstr(uri,"report")?" class='active'":"");
+        char *eu=http_html_escape(username);
+        printf("<a class='logout-link' href='/cgi-bin/logout.cgi'>Logout (%s)</a>",eu?eu:"Admin"); free(eu);
     }else if(!strcmp(role,"customer")){
-        printf(" <a href='/cgi-bin/order_track.cgi'>My Orders</a> <a href='/cgi-bin/profile.cgi'>Profile</a> <a href='/cgi-bin/logout.cgi'>Logout</a>");
+        printf("<a href='/cgi-bin/order_track.cgi'%s>My Orders</a>",strstr(uri,"order_track")?" class='active'":"");
+        printf("<a href='/cgi-bin/profile.cgi'%s>Profile</a>",strstr(uri,"profile")?" class='active'":"");
+        char *eu=http_html_escape(username);
+        printf("<a class='logout-link' href='/cgi-bin/logout.cgi'>Logout (%s)</a>",eu?eu:"Account"); free(eu);
     }else{
-        printf(" <a href='/cgi-bin/login.cgi'>Login</a> <a href='/cgi-bin/register.cgi'>Register</a>");
+        printf("<a href='/cgi-bin/login.cgi'%s>Login</a>",strstr(uri,"login")?" class='active'":"");
+        printf("<a href='/cgi-bin/register.cgi'%s>Register</a>",strstr(uri,"register")?" class='active'":"");
     }
-    printf("</nav><main>");
+    printf("</div></nav></header><main class='page-shell'>");
 }
 void http_print_page_footer(void){printf("</main><footer>Online Retail Store Management System</footer></body></html>");}

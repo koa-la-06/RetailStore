@@ -1,235 +1,416 @@
 # Online Retail Store Management System
 
-Online retail store management system built with **Linux systems programming**. It manages inventory, customers, orders, payments and reports through a web interface.
+A role-based online retail store management system built with **Linux systems programming** in **C (CGI)**, **MySQL** and **Apache**. It handles product browsing, customer accounts, inventory management, order processing, simulated payments, order tracking and sales reports.
 
-## Tech Stack
+---
 
-| Layer | Technology |
-|-------|-----------|
-| OS | Linux (Ubuntu) |
-| Language | C (gcc) |
-| Database | MySQL 8.0 (`libmysqlclient-dev`, not MariaDB) |
-| Web server | Apache 2.4 with CGI (`mod_cgid`) |
-| Front end | Plain HTML + CSS |
-| Build | `make` |
+## Table of Contents
+
+1. [Features](#features)
+2. [Technology Stack](#technology-stack)
+3. [Architecture](#architecture)
+4. [Project Structure](#project-structure)
+5. [Database](#database)
+6. [CGI Pages](#cgi-pages)
+7. [Security](#security)
+8. [Requirements](#requirements)
+9. [Installation](#installation)
+10. [Running the Project](#running-the-project)
+11. [Rebuilding After Changes](#rebuilding-after-changes)
+12. [Testing](#testing)
+13. [Troubleshooting](#troubleshooting)
+14. [Limitations](#limitations)
+
+---
 
 ## Features
 
-- Web interface for managing inventory, sales and customer information (admin pages for products, orders and customers; customers can edit their own profile)
-- Real-time inventory: stock updates automatically when an item is sold
-- Secure login for admin and customers (salted password hashing, session cookie)
-- Admin can add, modify and delete products
-- Online payment processing (simulated gateway)
-- Order processing and tracking: `PLACED -> PAID -> SHIPPED -> DELIVERED` (or `CANCELLED`)
-- Reports: sales, revenue and inventory levels
+### Customer
+
+- Register, log in and update own profile
+- Browse and search products
+- Buy products with quantity selection
+- View only their own orders
+- Pay for orders through a simulated payment gateway and see a payment confirmation page
+- Track order status from placement to delivery
+
+### Administrator
+
+- Add, edit and deactivate products
+- View, search and manage customers
+- View and update all orders (`SHIPPED`, `DELIVERED`, `CANCELLED`)
+- Cancelled orders restore stock automatically
+- View reports: sales revenue, orders by status, low-stock items and top-selling products
+
+### System
+
+- Real-time inventory: stock is reduced inside a database transaction when an order is placed
+- Secure login with separate admin and customer roles
+- Role-aware navigation and pages
+
+---
+
+## Technology Stack
+
+| Component | Technology |
+|-----------|-----------|
+| Operating system | Linux (Ubuntu / Debian) |
+| Language | C11 (`gcc`) |
+| Web server | Apache 2.4 with `mod_cgid` |
+| Database | MySQL 8.0 |
+| Database client library | `libmysqlclient-dev` |
+| Password hashing | `crypt_r` (SHA-512, salted) via `libcrypt` |
+| Front end | HTML5 and CSS3 |
+| Build system | GNU Make |
+
+---
 
 ## Architecture
 
+```text
+Browser
+   |
+   | HTTP
+   v
+Apache 2.4
+   |
+   | CGI (fork/exec per request)
+   v
+C CGI program (*.cgi)
+   |
+   +-- db.c   -> libmysqlclient -> MySQL
+   +-- http.c -> form parsing, HTML escaping, response headers
+   +-- auth.c -> sessions and role authorization
+   +-- log.c  -> file logging protected with flock
 ```
-Browser --HTTP--> Apache --CGI--> C programs (*.cgi) --libmysqlclient--> MySQL
-                                        |
-                                        +--> log file (flock-protected)
+
+Apache starts a separate CGI process for every request. Each program reads the CGI environment variables and POST data, runs prepared SQL statements and writes HTML to standard output.
+
+### Order flow
+
+1. Customer places an order. The program starts a transaction, locks the product rows (`SELECT ... FOR UPDATE`), checks stock, creates the order and its items, reduces stock and commits. Any failure rolls everything back.
+2. Customer pays. The payment is recorded and the order becomes `PAID`.
+3. Admin marks the order `SHIPPED`, then `DELIVERED`. Cancelling an order restores the stock.
+
+```text
+PLACED --> PAID --> SHIPPED --> DELIVERED
+   \         \
+    +---------+--> CANCELLED (stock restored)
 ```
 
-- Apache serves static HTML/CSS and runs each C program as a CGI process per request.
-- CGI programs read input from environment variables and `stdin`, query MySQL, and print HTML to `stdout`.
-- Shared C code (`db`, `http`, `auth`, `log`) is compiled into every CGI program.
-- Stock updates and order creation run inside one MySQL transaction with `SELECT ... FOR UPDATE`, so stock can never go negative.
+### Linux systems programming concepts used
 
-### Linux systems programming used
+- Process model: Apache `fork`/`exec` for each CGI request
+- CGI protocol: environment variables, `stdin` and `stdout`
+- File I/O for configuration loading and logging
+- File locking (`flock`) for safe concurrent logging
+- Random session IDs read from the system random source
+- Error reporting with `errno` / `strerror`
 
-- Processes: Apache `fork`/`exec` for each CGI request
-- Environment variables and `stdin`/`stdout` (CGI protocol)
-- File I/O (`open`, `write`, `close`) for logging and CSV export
-- File locking (`flock`) so concurrent requests can write to the same log safely
-- Reading random bytes from `/dev/urandom` for session tokens
-- Error handling with `errno`
+---
 
 ## Project Structure
 
-```
-OnlineRetailStoreManagementSystem/
+```text
+<project-root>/
 ├── README.md
 ├── Makefile
-├── config/retail.conf.example     # DB credentials
+├── config/
+│   └── retail.conf.example      # template for the runtime config
+├── docs/
+│   ├── design.md
+│   ├── install.md
+│   └── user_manual.md
+├── include/
+│   ├── auth.h
+│   ├── db.h
+│   ├── http.h
+│   └── log.h
 ├── sql/
-│   ├── schema.sql
-│   └── seed.sql                   # sample products
-├── include/                       # db.h http.h auth.h log.h
+│   ├── schema.sql               # tables
+│   └── seed.sql                 # sample products
 ├── src/
-│   ├── lib/                       # db.c http.c auth.c log.c
-│   ├── cgi/                       # one file per page, see Pages below
-│   └── tools/create_admin.c       # creates first admin user
-├── www/                           # index.html, css/style.css
-├── docs/                          # design doc, user manual, install guide
-└── bin/                           # build output
+│   ├── cgi/                     # one C file per page (see CGI Pages)
+│   ├── lib/
+│   │   ├── auth.c
+│   │   ├── db.c
+│   │   ├── http.c
+│   │   └── log.c
+│   └── tools/
+│       └── create_admin.c       # creates the first admin account
+├── www/
+│   ├── index.html
+│   └── css/style.css
+└── bin/                         # generated build output
 ```
+
+---
 
 ## Database
 
-Database: `retail_store`, engine InnoDB.
+Database name: `retail_store` (MySQL 8.0, InnoDB).
 
-```sql
-CREATE TABLE users (
-  user_id INT AUTO_INCREMENT PRIMARY KEY,
-  username VARCHAR(50) UNIQUE NOT NULL,
-  password_hash VARCHAR(255) NOT NULL,
-  full_name VARCHAR(100) NOT NULL,
-  email VARCHAR(100),
-  address VARCHAR(255),
-  role ENUM('admin','customer') NOT NULL DEFAULT 'customer',
-  is_active TINYINT(1) NOT NULL DEFAULT 1
-);
+| Table | Purpose |
+|-------|---------|
+| `users` | Accounts with role (`admin` / `customer`), hashed password, active flag |
+| `sessions` | Server-side login sessions with expiry |
+| `products` | Product details, price, stock quantity, active flag (soft delete) |
+| `orders` | Order header: customer, status, total |
+| `order_items` | Products and quantities in each order, with price at purchase time |
+| `payments` | Payment records: method, amount, status |
 
-CREATE TABLE sessions (
-  session_id CHAR(64) PRIMARY KEY,
-  user_id INT NOT NULL,
-  expires_at DATETIME NOT NULL,
-  FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
-);
+The full definitions are in `sql/schema.sql`, and sample products are in `sql/seed.sql`.
 
-CREATE TABLE products (
-  product_id INT AUTO_INCREMENT PRIMARY KEY,
-  name VARCHAR(120) NOT NULL,
-  description TEXT,
-  price DECIMAL(10,2) NOT NULL,
-  stock_qty INT NOT NULL DEFAULT 0 CHECK (stock_qty >= 0),
-  is_active TINYINT(1) NOT NULL DEFAULT 1       -- 0 = deleted
-);
+---
 
-CREATE TABLE orders (
-  order_id INT AUTO_INCREMENT PRIMARY KEY,
-  user_id INT NOT NULL,
-  status ENUM('PLACED','PAID','SHIPPED','DELIVERED','CANCELLED') NOT NULL DEFAULT 'PLACED',
-  total_amount DECIMAL(12,2) NOT NULL,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (user_id) REFERENCES users(user_id)
-);
+## CGI Pages
 
-CREATE TABLE order_items (
-  item_id INT AUTO_INCREMENT PRIMARY KEY,
-  order_id INT NOT NULL,
-  product_id INT NOT NULL,
-  quantity INT NOT NULL CHECK (quantity > 0),
-  unit_price DECIMAL(10,2) NOT NULL,
-  FOREIGN KEY (order_id) REFERENCES orders(order_id),
-  FOREIGN KEY (product_id) REFERENCES products(product_id)
-);
+| CGI | Access | Function |
+|-----|--------|----------|
+| `index.cgi` | Public | Role-aware home page and featured products |
+| `register.cgi` | Public | Customer registration |
+| `login.cgi` | Public | Login and session creation |
+| `logout.cgi` | Logged in | Delete session and log out |
+| `products.cgi` | Public / customer / admin | Search products; buy buttons for customers, edit/delete for admins |
+| `product_add.cgi` | Admin | Add a product |
+| `product_edit.cgi` | Admin | Edit product details and stock |
+| `product_delete.cgi` | Admin | Deactivate a product |
+| `customers.cgi` | Admin | Search, view, activate and deactivate customers |
+| `profile.cgi` | Customer | Edit own profile |
+| `order_place.cgi` | Customer | Create an order and reduce stock transactionally |
+| `payment.cgi` | Customer | Simulated payment and result page |
+| `order_track.cgi` | Customer / admin | Customers see their own orders; admins see all |
+| `order_update.cgi` | Admin | Update order status |
+| `report_sales.cgi` | Admin | Revenue, order status totals, top-selling products |
+| `report_inventory.cgi` | Admin | Stock levels and low-stock items |
+| `hello.cgi` | Public | Database connection smoke test |
 
-CREATE TABLE payments (
-  payment_id INT AUTO_INCREMENT PRIMARY KEY,
-  order_id INT NOT NULL,
-  method ENUM('CARD','UPI','COD') NOT NULL,
-  amount DECIMAL(12,2) NOT NULL,
-  status ENUM('SUCCESS','FAILED') NOT NULL,
-  paid_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (order_id) REFERENCES orders(order_id)
-);
-```
-
-## Pages (CGI programs)
-
-| Program | Who | Purpose |
-|---------|-----|---------|
-| `register.cgi` | public | Create customer account |
-| `login.cgi` / `logout.cgi` | public | Login and logout |
-| `products.cgi` | all | List and search products |
-| `product_add.cgi` | admin | Add product |
-| `product_edit.cgi` | admin | Modify product and stock |
-| `product_delete.cgi` | admin | Delete product (sets `is_active = 0`) |
-| `customers.cgi` | admin | View, search and edit customer information; deactivate customer |
-| `profile.cgi` | customer | View and update own details (name, email, address) |
-| `order_place.cgi` | customer | Place order, reduce stock (transaction) |
-| `payment.cgi` | customer | Pay for order (simulated), status becomes `PAID` |
-| `order_track.cgi` | customer/admin | View order status |
-| `order_update.cgi` | admin | Mark `SHIPPED` / `DELIVERED` / `CANCELLED` (cancel restores stock) |
-| `report_sales.cgi` | admin | Total sales and revenue, orders by status |
-| `report_inventory.cgi` | admin | Stock levels, low-stock items |
+---
 
 ## Security
 
-- Passwords hashed with salted SHA-512 (`crypt_r`), never stored in plain text
-- All SQL uses prepared statements (`mysql_stmt_*`) to prevent SQL injection
-- All output is HTML-escaped to prevent XSS
-- Session token is 256-bit random, stored in an `HttpOnly` cookie
-- Admin pages check the user role on the server
-- DB credentials live in a config file kept out of Git
+- Passwords hashed with salted SHA-512 (`crypt_r`); never stored in plain text
+- MySQL prepared statements for all queries (prevents SQL injection)
+- HTML escaping of all dynamic output (prevents XSS)
+- 256-bit random session IDs stored in `HttpOnly`, `SameSite=Strict` cookies
+- Server-side role checks: customers can only view and pay for their own orders, and admin pages return 403 for non-admins
+- Logout deletes the session on the server and expires the cookie
+- `Cache-Control: no-store` headers so private pages are not shown from the browser cache after logout
+- Database credentials kept in a config file outside the repository, readable only by root and the Apache user
 
-## Setup
+---
+
+## Requirements
+
+- Ubuntu / Debian Linux with `sudo` access
+- Apache 2.4
+- MySQL 8.0 (not MariaDB)
+- GCC 11 or newer, GNU Make
+- `libmysqlclient-dev`, `libcrypt-dev`
+
+---
+
+## Installation
+
+Run all commands from the **project root** (the folder containing the `Makefile`). Choose a database password and use it wherever you see `YOUR_DB_PASSWORD`.
+
+### 1. Install dependencies
 
 ```bash
-# 1. Dependencies
 sudo apt update
 sudo apt install -y build-essential pkg-config libmysqlclient-dev libcrypt-dev mysql-server apache2
+```
 
-# 2. Database
-sudo mysql -e "CREATE USER 'retail_user'@'localhost' IDENTIFIED BY 'ChangeMe#123';"
+### 2. Start MySQL and Apache (and start them automatically at boot)
+
+```bash
+sudo systemctl enable --now mysql apache2
+```
+
+### 3. Create the database and user
+
+```bash
 sudo mysql < sql/schema.sql
 sudo mysql retail_store < sql/seed.sql
-sudo mysql -e "GRANT ALL ON retail_store.* TO 'retail_user'@'localhost';"
+sudo mysql -e "CREATE USER IF NOT EXISTS 'retail_user'@'localhost' IDENTIFIED BY 'YOUR_DB_PASSWORD';"
+sudo mysql -e "GRANT ALL PRIVILEGES ON retail_store.* TO 'retail_user'@'localhost'; FLUSH PRIVILEGES;"
+```
 
-# 3. Config
+Verify:
+
+```bash
+sudo mysql retail_store -e "SHOW TABLES; SELECT COUNT(*) AS products FROM products;"
+```
+
+### 4. Create the application config
+
+```bash
 sudo mkdir -p /etc/retail /var/log/retail
-sudo install -o root -g www-data -m 640 /dev/null /etc/retail/retail.conf
-sudo tee /etc/retail/retail.conf >/dev/null <<'EOF'
+sudo cp config/retail.conf.example /etc/retail/retail.conf
+sudo nano /etc/retail/retail.conf
+```
+
+The file must use exactly these keys (set `db_password` to your password):
+
+```ini
 db_host=localhost
 db_name=retail_store
 db_user=retail_user
-db_password=ChangeMe#123
+db_password=YOUR_DB_PASSWORD
 session_minutes=30
 log_file=/var/log/retail/app.log
-EOF
+```
+
+Set permissions so Apache (user `www-data`) can read it:
+
+```bash
 sudo chown root:www-data /etc/retail/retail.conf
 sudo chmod 640 /etc/retail/retail.conf
 sudo chown www-data:www-data /var/log/retail
+sudo -u www-data test -r /etc/retail/retail.conf && echo "Config is readable by Apache"
+```
 
-# 4. Apache
+### 5. Enable CGI in Apache
+
+```bash
 sudo a2enmod cgid
+sudo apache2ctl configtest
 sudo systemctl restart apache2
+```
 
-# 5. Build and deploy
+### 6. Build and deploy
+
+```bash
+make clean
 make
-sudo make install        # copies bin/*.cgi to /usr/lib/cgi-bin/ and www/ to /var/www/html/
+sudo make install
+sudo systemctl restart apache2
+```
 
-# 6. Create first admin
+`make install` copies the CGI programs to `/usr/lib/cgi-bin/` and the static files to `/var/www/html/`.
+
+### 7. Create the first administrator
+
+```bash
 ./bin/create_admin
 ```
 
-Open `http://localhost/` in a browser. Smoke test: `http://localhost/cgi-bin/hello.cgi`.
+Enter the admin username, full name, email and password when prompted.
 
-## Build Rules (for developers)
+---
 
-- Compile with `gcc -std=c11 -Wall -Wextra`, link with `$(mysql_config --cflags --libs)` and `-lcrypt`.
-- MySQL headers define some common names, so prefix own functions (e.g. `app_hash_password`).
-- Every CGI must print `Content-Type: text/html` followed by a blank line before any output.
+## Running the Project
+
+If MySQL and Apache are not already running:
+
+```bash
+sudo systemctl start mysql apache2
+```
+
+Open **http://localhost/** in a browser.
+
+| Page | URL |
+|------|-----|
+| Home | `http://localhost/` |
+| Database test | `http://localhost/cgi-bin/hello.cgi` |
+| Products | `http://localhost/cgi-bin/products.cgi` |
+| Login | `http://localhost/cgi-bin/login.cgi` |
+| Register | `http://localhost/cgi-bin/register.cgi` |
+| My orders | `http://localhost/cgi-bin/order_track.cgi` |
+| Profile | `http://localhost/cgi-bin/profile.cgi` |
+| Customers (admin) | `http://localhost/cgi-bin/customers.cgi` |
+| Sales report (admin) | `http://localhost/cgi-bin/report_sales.cgi` |
+| Inventory report (admin) | `http://localhost/cgi-bin/report_inventory.cgi` |
+
+---
+
+## Rebuilding After Changes
+
+After changing C source code:
+
+```bash
+make
+sudo make install
+```
+
+After changing only the stylesheet:
+
+```bash
+sudo install -m 0644 www/css/style.css /var/www/html/css/style.css
+```
+
+Refresh the browser with `Ctrl+Shift+R` to bypass the cached CSS. CGI programs are loaded fresh on every request, so Apache does not need a restart after rebuilding.
+
+### Reset the database
+
+This deletes all data:
+
+```bash
+sudo mysql -e "DROP DATABASE IF EXISTS retail_store;"
+sudo mysql < sql/schema.sql
+sudo mysql retail_store < sql/seed.sql
+sudo mysql -e "GRANT ALL PRIVILEGES ON retail_store.* TO 'retail_user'@'localhost'; FLUSH PRIVILEGES;"
+./bin/create_admin
+```
+
+---
 
 ## Testing
 
-Manual checklist (also usable as demo script):
+Manual checklist (also usable as the demo script):
 
-1. Register a customer, log in, log out
-2. Admin adds, edits and deletes a product
-3. Customer orders a product: stock decreases
-4. Order more than available stock: order rejected
-5. Customer pays: status becomes `PAID`
-6. Admin marks order `SHIPPED`, then `DELIVERED`: customer sees status
-7. Cancel an order: stock restored
-8. Customer opens an admin URL: access denied
-9. Admin views sales and inventory reports
-10. Admin views and edits customer information; customer updates own profile
+1. Open `/` and confirm the home page loads.
+2. Open `/cgi-bin/hello.cgi` and confirm the database is reachable.
+3. Register a customer account and log in. `Login` and `Register` should disappear from the navigation.
+4. On Products, confirm a customer sees quantity inputs and Buy buttons.
+5. Place an order and confirm stock decreases.
+6. Order more than the available stock and confirm it is rejected.
+7. Pay for the order and confirm the payment success page, `PAID` status and a `SUCCESS` payment row.
+8. Log in as a second customer and open the first customer's order URL. It must show `Order not found`.
+9. Log out and press the browser Back button. Private pages must not be shown.
+10. As a customer, open an admin URL. It must show `Access denied`.
+11. Log in as admin. Add, edit and deactivate a product.
+12. Move an order to `SHIPPED`, then `DELIVERED`, and confirm the customer sees the status.
+13. Cancel an order and confirm stock is restored.
+14. Open the sales and inventory reports. Confirm revenue matches the database:
 
-## Deliverables
+```bash
+sudo mysql retail_store -e "SELECT COALESCE(SUM(amount),0) FROM payments WHERE status='SUCCESS';"
+```
 
-- [ ] Working system (this repository)
-- [ ] Documentation: design document, user manual, installation guide (`docs/`)
-- [ ] Demo video of all features
-- [ ] Presentation slides
+Useful database checks:
+
+```bash
+sudo mysql retail_store -e "SELECT user_id, username, role, is_active FROM users;"
+sudo mysql retail_store -e "SELECT order_id, user_id, status, total_amount FROM orders ORDER BY order_id DESC LIMIT 10;"
+sudo mysql retail_store -e "SELECT * FROM products WHERE stock_qty < 0;"
+```
+
+The last query must return no rows.
+
+---
+
+## Troubleshooting
+
+| Problem | What to check |
+|---------|---------------|
+| Apache will not start | `sudo apache2ctl configtest`, then `sudo journalctl -u apache2 --no-pager -n 50` |
+| `hello.cgi` says database connection failed | `sudo tail -20 /var/log/apache2/error.log` and check `/etc/retail/retail.conf` (path, key names, password, permissions) |
+| Error says `using password: NO` | The config could not be read by Apache. Re-run the `chown` / `chmod` commands in step 4 |
+| `Access denied for user 'retail_user'` | Password in `retail.conf` does not match MySQL. Reset with `sudo mysql -e "ALTER USER 'retail_user'@'localhost' IDENTIFIED BY 'YOUR_DB_PASSWORD'; FLUSH PRIVILEGES;"` |
+| 500 Internal Server Error or blank page | `sudo tail -50 /var/log/apache2/error.log`, then `make clean && make && sudo make install` |
+| `.cgi` file downloads instead of running | CGI module not enabled: `sudo a2enmod cgid && sudo systemctl restart apache2` |
+| 403 Forbidden on a CGI | `sudo chmod 755 /usr/lib/cgi-bin/*.cgi` |
+| Cannot write log file | `sudo chown www-data:www-data /var/log/retail` |
+| Styling looks old | Hard refresh with `Ctrl+Shift+R` |
+| Login always fails | Check the account exists and is active in the `users` table; recreate with `./bin/create_admin` |
+
+Application log: `sudo tail -50 /var/log/retail/app.log`
+
+---
 
 ## Limitations
 
-- Payment is simulated; no real gateway.
-- One process per request (CGI), which is simple but not the fastest.
-
-## Author
-
-`<name, roll number, guide, college>`
+- Payments are simulated; there is no connection to a real payment gateway.
+- The site runs over plain HTTP. For real deployment, enable HTTPS with `mod_ssl`.
+- CGI starts a new process per request, which keeps the design simple but scales less well than FastCGI or a persistent server.

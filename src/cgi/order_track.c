@@ -9,8 +9,8 @@ int main(void){
     AppConfig c; db_load_config(&c);
     MYSQL *m=db_connect(&c); User u;
     if(!app_current_user(m,&c,&u)){
-        http_headers("Status: 401 Unauthorized"); http_print_page_header("Login");
-        printf("<h1>Login required</h1>"); http_print_page_footer(); db_close(m); return 0;
+        http_headers("Status: 302 Found\r\nLocation: /cgi-bin/login.cgi");
+        db_close(m); return 0;
     }
 
     char *body=http_read_body(); Param *p=NULL; size_t n=0;

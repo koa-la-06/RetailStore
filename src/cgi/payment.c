@@ -106,8 +106,8 @@ int main(void){
             char *ea=http_html_escape(amount),*em=http_html_escape(method_out);
             char ref[64];snprintf(ref,sizeof(ref),"PAY-%lld",(long long)pid);
             char *er=http_html_escape(ref);
-            printf("<h1>Payment Successful</h1><p class='success'>Your payment was processed successfully.</p><p><strong>Order ID:</strong> %d</p><p><strong>Amount paid:</strong> ₹%s</p><p><strong>Payment method:</strong> %s</p><p><strong>Transaction reference:</strong> %s</p>",result_oid,ea,em,er);
-            printf("<p><a class='btn' href='/cgi-bin/order_track.cgi?order_id=%d'>View my order</a> <a class='btn' href='/cgi-bin/products.cgi'>Continue shopping</a></p>",result_oid);
+            printf("<div class='success-card'><div class='success-check'>✓</div><h1>Payment Successful</h1><p class='success'>Your payment was processed successfully.</p><p><strong>Order ID:</strong> %d</p><p><strong>Amount paid:</strong> ₹%s</p><p><strong>Payment method:</strong> %s</p><p><strong>Transaction reference:</strong> %s</p>",result_oid,ea,em,er);
+            printf("<div class='success-actions'><a class='btn primary' href='/cgi-bin/order_track.cgi?order_id=%d'>View my order</a><a class='btn secondary' href='/cgi-bin/products.cgi'>Continue shopping</a></div></div>",result_oid);
             free(ea);free(em);free(er);
         }else printf("<h1>Payment Not Found</h1><p>This payment is not available to your account.</p>");
         mysql_stmt_close(s);http_print_page_footer();
