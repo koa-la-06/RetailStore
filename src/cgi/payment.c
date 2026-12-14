@@ -13,7 +13,10 @@ int main(void){
 
     char *body=http_read_body(); Param *p=NULL; size_t n=0;
     const char *qs=getenv("QUERY_STRING");
-    if(qs && qs[0]) http_parse_form(qs,&p,&n); else http_parse_form(body,&p,&n);
+    const char *request_method=getenv("REQUEST_METHOD");
+    if(request_method && !strcmp(request_method,"POST")) http_parse_form(body,&p,&n);
+    else if(qs && qs[0]) http_parse_form(qs,&p,&n);
+    else http_parse_form(body,&p,&n);
 
     int oid=atoi(http_param(p,n,"order_id"));
     int payment_id=atoi(http_param(p,n,"payment_id"));
@@ -53,22 +56,26 @@ int main(void){
             }else{
                 MYSQL_STMT *ps=mysql_stmt_init(m);
                 const char *pq="INSERT INTO payments(order_id,method,amount,status) VALUES(?, ?, ?, 'SUCCESS')";
-                mysql_stmt_prepare(ps,pq,strlen(pq));
                 double paid=atof(amount); unsigned long ml=strlen(method);
                 MYSQL_BIND pb[3];memset(pb,0,sizeof(pb));
                 pb[0].buffer_type=MYSQL_TYPE_LONG;pb[0].buffer=&oid;
                 pb[1].buffer_type=MYSQL_TYPE_STRING;pb[1].buffer=method;pb[1].buffer_length=ml;
                 pb[2].buffer_type=MYSQL_TYPE_DOUBLE;pb[2].buffer=&paid;
-                int payment_ok=(!mysql_stmt_bind_param(ps,pb) && !mysql_stmt_execute(ps));
-                my_ulonglong inserted_id=mysql_insert_id(m);mysql_stmt_close(ps);
+                int payment_ok=(mysql_stmt_prepare(ps,pq,strlen(pq))==0 &&
+                                 !mysql_stmt_bind_param(ps,pb) &&
+                                 !mysql_stmt_execute(ps));
+                my_ulonglong inserted_id=payment_ok ? mysql_insert_id(m) : 0;
+                mysql_stmt_close(ps);
 
                 if(payment_ok){
                     MYSQL_STMT *us=mysql_stmt_init(m);
                     const char *uq="UPDATE orders SET status='PAID' WHERE order_id=? AND user_id=? AND status='PLACED'";
-                    mysql_stmt_prepare(us,uq,strlen(uq));MYSQL_BIND ub[2];memset(ub,0,sizeof(ub));
+                    MYSQL_BIND ub[2];memset(ub,0,sizeof(ub));
                     ub[0].buffer_type=MYSQL_TYPE_LONG;ub[0].buffer=&oid;
                     ub[1].buffer_type=MYSQL_TYPE_LONG;ub[1].buffer=&u.user_id;
-                    payment_ok=(!mysql_stmt_bind_param(us,ub) && !mysql_stmt_execute(us) && mysql_stmt_affected_rows(us)==1);
+                    payment_ok=(mysql_stmt_prepare(us,uq,strlen(uq))==0 &&
+                                !mysql_stmt_bind_param(us,ub) &&
+                                !mysql_stmt_execute(us));
                     mysql_stmt_close(us);
                 }
                 if(payment_ok){mysql_query(m,"COMMIT");app_log(c.log_file,"payment success: order=%d user=%d payment=%llu",oid,u.user_id,(unsigned long long)inserted_id);
@@ -76,8 +83,8 @@ int main(void){
                     http_headers(extra);return 0;
                 }
                 mysql_query(m,"ROLLBACK");
-                http_headers(NULL);http_print_page_header("Payment Failed");
-                printf("<h1>Payment Failed</h1><p>The payment could not be completed. No charge was recorded.</p><p><a class='btn' href='/cgi-bin/payment.cgi?order_id=%d'>Retry payment</a></p>",oid);
+                char extra[128];snprintf(extra,sizeof(extra),"Status: 303 See Other\r\nLocation: /cgi-bin/payment.cgi?result=failed&order_id=%d",oid);
+                http_headers(extra);return 0;
             }
             http_print_page_footer();
         }else{
@@ -111,6 +118,11 @@ int main(void){
             free(ea);free(em);free(er);
         }else printf("<h1>Payment Not Found</h1><p>This payment is not available to your account.</p>");
         mysql_stmt_close(s);http_print_page_footer();
+    }else if(http_param(p,n,"result") && !strcmp(http_param(p,n,"result"),"failed") && oid>0){
+        http_headers(NULL);http_print_page_header("Payment Failed");
+        printf("<div class='success-card'><div class='success-check error-check'>×</div><h1>Payment Failed</h1><p class='error'>The payment could not be completed. No charge was recorded.</p><p><strong>Order ID:</strong> %d</p>",oid);
+        printf("<div class='success-actions'><a class='btn primary' href='/cgi-bin/payment.cgi?order_id=%d'>Retry payment</a><a class='btn secondary' href='/cgi-bin/order_track.cgi?order_id=%d'>View order</a></div></div>",oid,oid);
+        http_print_page_footer();
     }else{
         if(oid<=0){http_headers(NULL);http_print_page_header("Payment");printf("<h1>Order not found</h1><p>Please select an order from My Orders.</p>");http_print_page_footer();}
         else{

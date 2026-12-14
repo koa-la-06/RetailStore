@@ -44,6 +44,7 @@ int main(void){
             char *ec=http_html_escape(customer),*es=http_html_escape(status),*et=http_html_escape(total),*ecr=http_html_escape(created);
             printf("<h1>Order #%d</h1><p><strong>Customer:</strong> %s</p><p><strong>Status:</strong> %s</p><p><strong>Total:</strong> ₹%s</p><p><strong>Created:</strong> %s</p>",oid,ec,es,et,ecr);
             if(!strcmp(u.role,"admin")) printf("<p><a class='btn' href='/cgi-bin/order_update.cgi?order_id=%d'>Update status</a></p>",oid);
+            else if(!strcmp(status,"PLACED") || !strcmp(status,"PAID")) printf("<form method='post' action='/cgi-bin/order_cancel.cgi' onsubmit='return confirm(\"Cancel this order?\")'><input type='hidden' name='order_id' value='%d'><button type='submit' class='btn secondary'>Cancel order</button></form>",oid);
             free(ec);free(es);free(et);free(ecr);
         }else{
             printf("<h1>Order not found</h1><p>The order does not exist or is not available to this account.</p>");
@@ -73,6 +74,7 @@ int main(void){
             char *ec=http_html_escape(customer),*es=http_html_escape(status),*et=http_html_escape(total),*ecr=http_html_escape(created);
             printf("<tr><td><a href='/cgi-bin/order_track.cgi?order_id=%d'>%d</a></td><td>%s</td><td>%s</td><td>₹%s</td><td>%s</td><td>",oid,oid,ec,es,et,ecr);
             if(!strcmp(u.role,"admin")) printf("<a href='/cgi-bin/order_update.cgi?order_id=%d'>Update</a>",oid);
+            else if(!strcmp(status,"PLACED") || !strcmp(status,"PAID")) printf("<form method='post' action='/cgi-bin/order_cancel.cgi' style='display:inline' onsubmit='return confirm(\"Cancel this order?\")'><input type='hidden' name='order_id' value='%d'><button type='submit' class='btn secondary'>Cancel</button></form>",oid);
             printf("</td></tr>"); free(ec);free(es);free(et);free(ecr);
         }
         printf("</table>"); mysql_stmt_close(s);

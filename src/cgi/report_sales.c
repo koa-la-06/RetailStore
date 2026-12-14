@@ -11,13 +11,13 @@ int main(void){
     if(!app_require_role(m,&c,"admin",&u)){db_close(m);return 0;}
 
     char revenue[32]={"0.00"}; int total_orders=0, low_stock=0;
-    MYSQL_STMT *s=mysql_stmt_init(m);
-    const char *q="SELECT COALESCE(SUM(amount),0) FROM payments WHERE status='SUCCESS'";
-    mysql_stmt_prepare(s,q,strlen(q)); MYSQL_BIND out[1]; memset(out,0,sizeof(out));
-    out[0].buffer_type=MYSQL_TYPE_STRING;out[0].buffer=revenue;out[0].buffer_length=31;
-    mysql_stmt_bind_result(s,out);mysql_stmt_execute(s);mysql_stmt_store_result(s);mysql_stmt_fetch(s);mysql_stmt_close(s);
 
     MYSQL_RES *res;
+    if(!mysql_query(m,"SELECT COALESCE(SUM(p.amount),0) FROM payments p JOIN orders o ON o.order_id=p.order_id WHERE p.status='SUCCESS' AND o.status!='CANCELLED'")&&(res=mysql_store_result(m))){
+        MYSQL_ROW row=mysql_fetch_row(res);
+        if(row && row[0]) snprintf(revenue,sizeof(revenue),"%.2f",atof(row[0]));
+        mysql_free_result(res);
+    }
     if(!mysql_query(m,"SELECT COUNT(*) FROM orders")&&(res=mysql_store_result(m))){MYSQL_ROW row=mysql_fetch_row(res);if(row)total_orders=atoi(row[0]);mysql_free_result(res);}
     if(!mysql_query(m,"SELECT COUNT(*) FROM products WHERE is_active=1 AND stock_qty<=5")&&(res=mysql_store_result(m))){MYSQL_ROW row=mysql_fetch_row(res);if(row)low_stock=atoi(row[0]);mysql_free_result(res);}
 
